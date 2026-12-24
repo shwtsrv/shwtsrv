@@ -1,6 +1,6 @@
 """Draws the profile graphics as animated SVGs. Needs only Python, no packages.
 
-  python scripts/graphics.py header   -> assets/header-{dark,light}.svg
+  python scripts/graphics.py header   -> assets/{header,title-stats,title-snake}-{dark,light}.svg
   python scripts/graphics.py stats    -> dist/stats-{dark,light}.svg
 
 "stats" is run by GitHub Actions, which supplies GITHUB_TOKEN and GITHUB_USER.
@@ -22,11 +22,25 @@ SECOND_LINE = "SRIVASTAVA"
 THEMES = {
     "dark": {
         "levels": ["#161b22", "#4d2f0c", "#8f5210", "#e08a16", "#ffb938"],
-        "flash": "#fff1cf", "snake": "#3dd6c6", "text": "#e6edf3", "muted": "#9198a1",
+        "flash": "#fff1cf", "snake": "#3dd6c6", "muted": "#9198a1",
+        "scene": {
+            "sky": ["#6b3a12", "#3a2511", "#211d1a", "#161b22"],
+            "sun": ["#fff1cf", "#ffdc8a", "#ffb938", "#f08c1a"],
+            "hills": ["#2c5f58", "#1b3f3c"],
+            "water": ["#10293a", "#143246", "#0e2331"],
+            "name": "#ffc24d", "flash": "#fff1cf", "star": "#c9d6e2", "ripple": "#3b7590", "eye": "#0d1117",
+        },
     },
     "light": {
         "levels": ["#ebedf0", "#ffdf9e", "#fbb03b", "#dd7a00", "#b85c00"],
-        "flash": "#ffc65c", "snake": "#0b7f78", "text": "#1f2328", "muted": "#59636e",
+        "flash": "#ffc65c", "snake": "#0b7f78", "muted": "#59636e",
+        "scene": {
+            "sky": ["#ffd58a", "#ffe6b8", "#f6eedf", "#ebedf0"],
+            "sun": ["#fff3d1", "#ffd566", "#ffb52e", "#f59311"],
+            "hills": ["#9fd0c0", "#5fa899"],
+            "water": ["#c2e0ee", "#d2e9f3", "#b3d7e8"],
+            "name": "#a84e00", "flash": "#f08c00", "star": "#ffd98f", "ripple": "#8bbfd8", "eye": "#ffffff",
+        },
     },
 }
 
@@ -113,86 +127,178 @@ def svg(height, title, css, body):
 
 # ---------------------------------------------------------------- header
 
+PITCH = 13  # one square plus its gap
+COLS = 65
+
+
+def squares(cells, cls, style=""):
+    """Many same-coloured squares as one light path, coloured through CSS "color"."""
+    d = "".join(f"M{x * PITCH + 1} {y * PITCH + 1}h8v8h-8z" for x, y in sorted(cells))
+    return f'<path class="q {cls}" style="{style}" d="{d}"/>' if d else ""
+
+
+def mix(a, b, amount):
+    """Blend two #rrggbb colours."""
+    pairs = zip(bytes.fromhex(a[1:]), bytes.fromhex(b[1:]))
+    return "#" + "".join(f"{round(p + (q - p) * amount):02x}" for p, q in pairs)
+
+
+SQUARE_CSS = ".q{fill:currentColor;stroke:currentColor;stroke-width:2;stroke-linejoin:round}"
+
+
 def header(t):
-    rng = random.Random(7)  # fixed, so the pattern is the same on every run
-    pitch, size, cols, rows = 13, 10, 65, 20
-    lit = {}
+    """Name in the sky, sun on the horizon, snake in the water. All of it on one grid."""
+    rng = random.Random(11)  # fixed, so the scene is the same on every run
+    sc = t["scene"]
+    horizon, rows, sun_x, sun_r = 30, 36, 32, 8
+
+    letters = set()
     width = max(pixels(FIRST_LINE)[1], pixels(SECOND_LINE)[1])
-    left = (cols - width) // 2
-    if left < 2:
+    left = (COLS - width) // 2
+    if left < 1:
         sys.exit("That name is too long for the header grid (about 10 letters per line).")
     for text, top in ((FIRST_LINE, 2), (SECOND_LINE, 11)):
-        for x, y in pixels(text)[0]:
-            lit[(left + x, top + y)] = 4 if rng.random() < 0.68 else 3
+        letters |= {(left + x, top + y) for x, y in pixels(text)[0]}
 
-    out = [
-        f'<defs><pattern id="g" width="{pitch}" height="{pitch}" patternUnits="userSpaceOnUse">'
-        f'<rect class="l0" width="{size}" height="{size}" rx="2"/></pattern></defs>'
-        f'<rect width="{cols * pitch}" height="{rows * pitch}" fill="url(#g)"/>'
-    ]
+    def far(x, y):
+        return ((x - sun_x) ** 2 + (y - horizon) ** 2) ** 0.5
 
-    # Quiet squares that fade in and out behind the name.
-    def near_name(x, y):
-        return any((x + dx, y + dy) in lit for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+    def ring(x, y):
+        return int(far(x, y) / 1.5)
 
-    free = [(x, y) for x in range(2, cols - 2) for y in range(1, rows - 1) if not near_name(x, y)]
-    for x, y in rng.sample(free, min(70, len(free))):
-        dur = rng.uniform(4, 9)
+    # Two ridges of hills, leaving a gap for the sun.
+    def bump(x, middle, spread, high):
+        return high * 2.718 ** -(((x - middle) / spread) ** 2)
+
+    def fill_to(height):
+        return {(x, y) for x in range(COLS) for y in range(horizon - round(height(x)), horizon)}
+
+    back = fill_to(lambda x: bump(x, 9, 8, 7) + bump(x, 53, 9, 8))
+    front = fill_to(lambda x: bump(x, 0, 11, 5) + bump(x, 19, 5, 2) + bump(x, 64, 8, 5) + bump(x, 45, 5, 2.4))
+    for x in (3, 7, 14, 50, 57, 61):  # pine trees
+        top = min(y for cx, y in front if cx == x) if any(cx == x for cx, _ in front) else horizon
+        front |= {(x, top - 3), (x, top - 2), (x - 1, top - 1), (x, top - 1), (x + 1, top - 1)}
+    disc = {(x, y) for x in range(COLS) for y in range(horizon) if far(x, y + 1) <= sun_r + 0.3}
+    front -= disc
+    back -= front | disc
+
+    sky, name = {}, {}
+    for x in range(COLS):
+        for y in range(horizon):
+            where = name if (x, y) in letters else sky
+            where.setdefault(ring(x, y), set()).add((x, y))
+
+    out = [f'<defs><clipPath id="up"><rect width="{COLS * PITCH}" height="{horizon * PITCH - 1}"/></clipPath></defs>']
+
+    # Sky: glows near the sun, fades to an empty contribution graph.
+    glow = sc["sky"]
+    for r, cells in sorted(sky.items()):
+        place = min(max(r - 5, 0) / 4.2, len(glow) - 1)
+        i = min(int(place), len(glow) - 2)
+        colour = mix(glow[i], glow[i + 1], place - i)
+        out.append(squares(cells, "sky", f"--c:{colour};--h:{mix(colour, sc['sun'][2], .3)};--i:{r}"))
+
+    def clear(x, y):
+        return not any((x + dx, y + dy) in letters for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+
+    high_sky = [(x, y) for x in range(COLS) for y in range(20) if clear(x, y) and ring(x, y) > 9]
+    for cell in rng.sample(high_sky, 34):
+        dur = rng.uniform(3, 7)
+        out.append(squares([cell], "star", f"animation-duration:{dur:.1f}s;animation-delay:-{rng.uniform(0, dur):.1f}s"))
+
+    for k in range(8):  # shooting star in the empty corner beside the first name
+        out.append(squares([(63 - k, k)], "shoot", f"animation-delay:{4 + k * .06:.2f}s"))
+
+    # Sun: rises in whole-square steps.
+    bands = [set() for _ in sc["sun"]]
+    for x, y in disc:
+        bands[int(far(x, y + 1) / (sun_r + 0.4) * len(bands))].add((x, y))
+    out.append('<g clip-path="url(#up)"><g class="rise">')
+    for i, (cells, colour) in enumerate(zip(bands, sc["sun"])):
+        out.append(squares(cells, "sun", f"--c:{colour};--h:{mix(colour, sc['sun'][0], .6)};--i:{i}"))
+    out.append("</g></g>")
+
+    out.append(squares(back, "", f"color:{sc['hills'][0]}"))
+    out.append(squares(front, "", f"color:{sc['hills'][1]}"))
+
+    for r, cells in sorted(name.items()):
+        out.append(squares(cells, "name", f"--i:{r}"))
+
+    # Water, with the sun's reflection sliding about in it.
+    tones = [set() for _ in sc["water"]]
+    for x in range(COLS):
+        for y in range(horizon, rows):
+            tones[rng.randrange(len(tones))].add((x, y))
+    for cells, colour in zip(tones, sc["water"]):
+        out.append(squares(cells, "", f"color:{colour}"))
+    for k in range(rows - horizon):
+        half = (8, 7, 8, 5, 6, 3)[k]
+        cells = {(sun_x + dx, horizon + k) for dx in range(-half, half + 1) if k == 0 or rng.random() < 0.9 - k * 0.09}
+        colour = sc["sun"][min(1 + k // 2, len(sc["sun"]) - 1)]
+        out.append(squares(cells, "shine", f"color:{colour};animation-delay:-{k * 1.1:.1f}s;opacity:{1 - k * .1:.1f}"))
+    for cell in rng.sample([(x, y) for x in range(COLS) for y in range(horizon, rows)], 26):
+        dur = rng.uniform(2.5, 6)
+        out.append(squares([cell], "ripple", f"animation-duration:{dur:.1f}s;animation-delay:-{rng.uniform(0, dur):.1f}s"))
+
+    # The snake swims through in a zigzag: 4 squares along, 2 up or down.
+    x, y, steps, path = -9, horizon + 2, 0, []
+    path.append((0, x, y))
+    while x < COLS + 9:
+        x, steps = x + 4, steps + 4
+        path.append((steps, x, y))
+        y, steps = (horizon + 4 if y == horizon + 2 else horizon + 2), steps + 2
+        path.append((steps, x, y))
+    seconds = round(steps * 0.2)
+    swim = "".join(f"{s / steps:.2%}{{transform:translate({px * PITCH}px,{py * PITCH}px)}}" for s, px, py in path)
+    for k in reversed(range(8)):
+        s = 12 - k * 0.7
+        off = (10 - s) / 2
+        eye = f'<rect x="7" y="2" width="2.4" height="2.4" rx="1.2" fill="{sc["eye"]}"/>' if k == 0 else ""
         out.append(
-            f'<rect class="l1 idle" x="{x * pitch}" y="{y * pitch}" width="{size}" height="{size}" '
-            f'rx="2" style="animation-duration:{dur:.1f}s;animation-delay:-{rng.uniform(0, dur):.1f}s"/>'
+            f'<g class="swim" style="animation-delay:{k * .9 * seconds / steps - seconds * .13:.2f}s" '
+            f'transform="translate({(20 - k) * PITCH} {(horizon + 4) * PITCH})">'
+            f'<rect x="{off:.1f}" y="{off:.1f}" width="{s:.1f}" height="{s:.1f}" rx="3" fill="{t["snake"]}"/>{eye}</g>'
         )
 
-    for (x, y), level in sorted(lit.items()):
-        out.append(
-            f'<rect class="l{level} lit" x="{x * pitch}" y="{y * pitch}" width="{size}" height="{size}" '
-            f'rx="2" style="--i:{x + y}"/>'
-        )
-
-    # The snake laps the border and eats the squares it meets.
-    w, h = cols - 1, rows - 1
-    lap = 2 * (w + h)
-    seconds = 28
-    css = base_css(t) + (
-        ".idle{animation:idle 6s ease-in-out infinite}"
-        "@keyframes idle{0%,100%{opacity:0}50%{opacity:1}}"
-        f".s{{fill:{t['snake']};animation:lap {seconds}s linear infinite}}"
-        "@keyframes lap{0%{transform:translate(0,0)}"
-        f"{w / lap:.3%}{{transform:translate({w * pitch}px,0)}}"
-        f"{(w + h) / lap:.3%}{{transform:translate({w * pitch}px,{h * pitch}px)}}"
-        f"{(2 * w + h) / lap:.3%}{{transform:translate(0,{h * pitch}px)}}"
-        "100%{transform:translate(0,0)}}"
+    css = SQUARE_CSS + (
+        ".sky,.sun,.name{color:var(--c)}"
+        f".name{{--c:{sc['name']};--h:{sc['flash']}}}"
+        # One wave of light leaves the sun and crosses the sky and the name together.
+        ".sky,.sun{animation:pulse 8s ease-out infinite;animation-delay:calc(3s + var(--i)*110ms)}"
+        ".name{animation:write .9s ease-out backwards,pulse 8s ease-out infinite;"
+        "animation-delay:calc(.9s + var(--i)*70ms),calc(3s + var(--i)*110ms)}"
+        "@keyframes pulse{0%,16%,100%{color:var(--c)}5%{color:var(--h)}}"
+        "@keyframes write{0%{opacity:0}45%{opacity:1;color:var(--h)}100%{color:var(--c)}}"
+        f".rise{{animation:rise 2.2s steps({sun_r + 1},end) backwards}}"
+        f"@keyframes rise{{0%{{transform:translateY({(sun_r + 1) * PITCH}px)}}}}"
+        f".star{{color:{sc['star']};animation:blink 5s ease-in-out infinite}}"
+        f".ripple{{color:{sc['ripple']};animation:blink 4s ease-in-out infinite}}"
+        "@keyframes blink{0%,100%{opacity:0}50%{opacity:.85}}"
+        f".shoot{{color:{sc['flash']};opacity:0;animation:shoot 13s linear infinite}}"
+        "@keyframes shoot{0%{opacity:0}1%{opacity:1}5%,100%{opacity:0}}"
+        f".shine{{animation:slide 4.4s steps(1,end) infinite}}"
+        f"@keyframes slide{{0%,100%{{transform:none}}25%{{transform:translateX({PITCH}px)}}"
+        f"50%{{transform:none}}75%{{transform:translateX(-{PITCH}px)}}}}"
+        f".swim{{animation:swim {seconds}s linear infinite}}@keyframes swim{{{swim}}}"
     )
+    return svg(rows * PITCH - 3, f"{FIRST_LINE} {SECOND_LINE}".title(), css, "".join(out))
 
-    def on_border(step):
-        if step <= w:
-            return step, 0
-        if step <= w + h:
-            return w, step - w
-        if step <= 2 * w + h:
-            return 2 * w + h - step, h
-        return 0, lap - step
 
-    for n, step in enumerate((22, 47, 72, 101, 128, 153)):
-        x, y = on_border(step)
-        eaten, back = step / lap * 100, (step - 14) / lap * 100
-        css += (
-            f"@keyframes f{n}{{0%,{back - 4:.2f}%{{opacity:0}}{back:.2f}%,{eaten - .3:.2f}%{{opacity:1}}"
-            f"{eaten:.2f}%,100%{{opacity:0}}}}.f{n}{{animation:f{n} {seconds}s linear infinite}}"
-        )
-        out.append(f'<rect class="l4 f{n}" x="{x * pitch}" y="{y * pitch}" width="{size}" height="{size}" rx="2"/>')
-
-    length = 7
-    for k in reversed(range(length)):
-        s = 12 - k * 0.8
-        off = (size - s) / 2
-        delay = k * 0.9 * seconds / lap - seconds
-        out.append(
-            f'<rect class="s" x="{off:.1f}" y="{off:.1f}" width="{s:.1f}" height="{s:.1f}" rx="3" '
-            f'style="animation-delay:{delay:.2f}s" transform="translate({(length - k) * pitch} 0)"/>'
-        )
-
-    return svg(rows * pitch, f"{FIRST_LINE} {SECOND_LINE}".title(), css, "".join(out))
+def title(t, word):
+    """A pixel section title with a light running down the rest of the row."""
+    pitch, lit = 4, pixels(word)
+    out = [
+        f'<rect x="{x * pitch}" y="{y * pitch}" width="3.2" height="3.2" rx=".6" fill="{t["levels"][4]}"/>'
+        for x, y in lit[0]
+    ]
+    first = (lit[1] * pitch) // PITCH + 2
+    for x in range(first, COLS):
+        out.append(f'<rect class="run" x="{x * PITCH}" y="9" width="10" height="10" rx="2" style="--i:{x - first}"/>')
+    css = (
+        f".run{{fill:{t['levels'][0]};animation:run 6s linear infinite;animation-delay:calc(var(--i)*45ms)}}"
+        f"@keyframes run{{0%,14%,100%{{fill:{t['levels'][0]}}}2%{{fill:{t['snake']}}}7%{{fill:{t['levels'][2]}}}}}"
+    )
+    return svg(28, word.title(), css, "".join(out))
 
 
 # ---------------------------------------------------------------- stats
@@ -387,20 +493,22 @@ def main():
     what = sys.argv[1] if len(sys.argv) > 1 else ""
     root = Path(__file__).resolve().parent.parent
     if what == "header":
-        folder, draw = root / "assets", header
+        folder = root / "assets"
+        drawings = {"header": header, "title-stats": lambda t: title(t, "STATS"), "title-snake": lambda t: title(t, "SNAKE")}
     elif what == "stats":
         login, token = os.environ.get("GITHUB_USER"), os.environ.get("GITHUB_TOKEN")
         if not (login and token):
             sys.exit("stats needs GITHUB_USER and GITHUB_TOKEN. GitHub Actions sets both for you.")
         data = fetch(login, token)
-        folder, draw = root / "dist", lambda t: stats(t, data)
+        folder, drawings = root / "dist", {"stats": lambda t: stats(t, data)}
     else:
         sys.exit(__doc__)
     folder.mkdir(exist_ok=True)
-    for name, theme in THEMES.items():
-        path = folder / f"{what}-{name}.svg"
-        path.write_text(draw(theme), encoding="utf-8", newline="\n")
-        print("wrote", path.relative_to(root))
+    for drawing, draw in drawings.items():
+        for name, theme in THEMES.items():
+            path = folder / f"{drawing}-{name}.svg"
+            path.write_text(draw(theme), encoding="utf-8", newline="\n")
+            print("wrote", path.relative_to(root))
 
 
 if __name__ == "__main__":
