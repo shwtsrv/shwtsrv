@@ -4,9 +4,7 @@
 </picture>
 
 <p align="center">
-  <b>Hi, I'm Shashwat.</b><br>
-  Every picture on this page is made of contribution squares.<br>
-  The ones below redraw themselves from my GitHub activity every few hours.
+  <b>Hi, I'm Shashwat.</b>
 </p>
 
 <!--
@@ -37,13 +35,3 @@
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/shwtsrv/shwtsrv/output/snake-dark.svg">
   <img src="https://raw.githubusercontent.com/shwtsrv/shwtsrv/output/snake-light.svg" alt="A snake eating the squares of my contribution graph" width="100%">
 </picture>
-
-<details>
-<summary>How this page works</summary>
-<br>
-
-- [`graphics.py`](scripts/graphics.py) draws the header, titles and stats as animated SVGs, using plain Python and no packages.
-- [`update.yml`](.github/workflows/update.yml) runs on GitHub Actions every 6 hours, asks GitHub for my latest activity and redraws the stats.
-- The snake comes from [Platane/snk](https://github.com/Platane/snk), recoloured to match.
-
-</details>
